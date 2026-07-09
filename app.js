@@ -1,0 +1,926 @@
+const state = {
+  currentFolder: null,
+  openFiles: [],
+  activeFilePath: null,
+  editor: null,
+  dirtyFiles: new Set(),
+  sidebarVisible: true,
+  suppressDirty: false,
+  contextTarget: null,
+};
+
+function basename(p) { return p.replace(/\\/g, '/').split('/').pop(); }
+function dirname(p) { return p.replace(/\\/g, '/').split('/').slice(0, -1).join('/'); }
+function extname(p) {
+  const b = basename(p);
+  const i = b.lastIndexOf('.');
+  return i === -1 ? '' : b.slice(i).toLowerCase();
+}
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { t.remove(); }, 2500);
+}
+
+function getLanguage(filePath) {
+  const map = {
+    '.js':'javascript','.jsx':'jsx','.mjs':'javascript','.cjs':'javascript',
+    '.ts':'javascript','.tsx':'jsx','.py':'python','.html':'htmlmixed','.htm':'htmlmixed',
+    '.css':'css','.scss':'css','.less':'css','.json':'json','.xml':'xml','.md':'markdown',
+    '.markdown':'markdown','.c':'clike','.cpp':'clike','.h':'clike','.hpp':'clike',
+    '.java':'clike','.cs':'clike','.sql':'sql','.php':'php','.rb':'ruby','.go':'go',
+    '.yaml':'yaml','.yml':'yaml','.sh':'shell','.bash':'shell','.zsh':'shell',
+    '.bat':'shell','.ps1':'shell','.txt':'text','.gitignore':'text','.env':'text',
+    '.svg':'xml','.kt':'clike','.swift':'clike','.rs':'clike','.r':'r',
+  };
+  return map[extname(filePath)] || 'text';
+}
+
+const langDisplay = {
+  javascript:'JavaScript',jsx:'JSX',python:'Python',htmlmixed:'HTML',
+  css:'CSS',json:'JSON',xml:'XML',markdown:'Markdown',clike:'C-Like',
+  sql:'SQL',php:'PHP',ruby:'Ruby',go:'Go',yaml:'YAML',shell:'Shell',text:'Plain Text',
+};
+
+function getIconClass(filePath) {
+  const map = {
+    '.js':'icon-js','.jsx':'icon-jsx','.ts':'icon-ts','.tsx':'icon-ts',
+    '.py':'icon-py','.html':'icon-html','.htm':'icon-html','.css':'icon-css',
+    '.scss':'icon-css','.json':'icon-json','.md':'icon-md','.xml':'icon-xml',
+    '.c':'icon-c','.cpp':'icon-cpp','.h':'icon-c','.java':'icon-java',
+    '.sql':'icon-sql','.php':'icon-php','.rb':'icon-rb','.go':'icon-go',
+    '.yaml':'icon-yaml','.yml':'icon-yaml','.sh':'icon-sh','.bash':'icon-sh',
+  };
+  return map[extname(filePath)] || 'icon-file';
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  setupResizeHandle();
+  setupWelcomeButtons();
+  setupCommandPalette();
+  setupContextMenu();
+  setupGlobalShortcuts();
+  setupMenuListener();
+  setupRefreshBtn();
+  setupMenuBtn();
+  setupModalClose();
+
+  const cwd = await api.getCwd();
+  await openFolder(cwd);
+});
+
+function setupRefreshBtn() {
+  document.getElementById('refresh-btn').addEventListener('click', () => {
+    if (state.currentFolder) refreshExplorer();
+  });
+  document.getElementById('new-file-btn').addEventListener('click', () => {
+    if (state.currentFolder) createNewFile(state.currentFolder);
+  });
+}
+
+function setupMenuBtn() {
+  document.getElementById('menu-btn').addEventListener('click', () => {
+    api.showMenu();
+  });
+}
+
+function setupModalClose() {
+  document.getElementById('modal-close').addEventListener('click', hideShortcutsModal);
+  document.querySelector('.modal-overlay')?.addEventListener('click', hideShortcutsModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideShortcutsModal();
+  });
+}
+
+function hideShortcutsModal() {
+  document.getElementById('shortcuts-modal').classList.add('hidden');
+}
+
+function showShortcutsModal() {
+  const m = document.getElementById('shortcuts-modal');
+  const b = document.getElementById('shortcuts-body');
+
+  const groups = [
+    {
+      title: 'General',
+      items: [
+        ['Ctrl+N', 'New File'],
+        ['Ctrl+O', 'Open File'],
+        ['Ctrl+Shift+O', 'Open Folder'],
+        ['Ctrl+S', 'Save'],
+        ['Ctrl+Shift+S', 'Save As'],
+        ['Ctrl+W', 'Close Tab'],
+        ['Ctrl+Shift+W', 'Close All Tabs'],
+        ['Ctrl+Shift+P', 'Command Palette'],
+        ['Ctrl+B', 'Toggle Sidebar'],
+        ['Ctrl+Shift+K', 'Show Shortcuts'],
+        ['Alt', 'Show Menu Bar'],
+      ],
+    },
+    {
+      title: 'Editing',
+      items: [
+        ['Ctrl+Z', 'Undo'],
+        ['Ctrl+Y', 'Redo'],
+        ['Ctrl+X', 'Cut'],
+        ['Ctrl+C', 'Copy'],
+        ['Ctrl+V', 'Paste'],
+        ['Ctrl+A', 'Select All'],
+        ['Ctrl+D', 'Select Next Occurrence'],
+        ['Ctrl+Shift+L', 'Select All Occurrences'],
+        ['Ctrl+L', 'Select Line'],
+        ['Ctrl+/', 'Toggle Comment'],
+      ],
+    },
+    {
+      title: 'Search',
+      items: [
+        ['Ctrl+F', 'Find'],
+        ['Ctrl+H', 'Replace'],
+        ['F3', 'Find Next'],
+        ['Shift+F3', 'Find Previous'],
+        ['Ctrl+G', 'Go to Line'],
+      ],
+    },
+    {
+      title: 'View',
+      items: [
+        ['Ctrl+B', 'Toggle Sidebar'],
+        ['Ctrl+Shift+P', 'Command Palette'],
+        ['Ctrl+Plus', 'Zoom In'],
+        ['Ctrl+Minus', 'Zoom Out'],
+        ['Ctrl+0', 'Reset Zoom'],
+        ['F11', 'Toggle Fullscreen'],
+      ],
+    },
+  ];
+
+  b.innerHTML = groups.map(g => `
+    <div class="shortcut-group">
+      <div class="shortcut-group-title">${g.title}</div>
+      ${g.items.map(([key, action]) => `
+        <div class="shortcut-row">
+          <span class="action">${action}</span>
+          <span class="key">${key}</span>
+        </div>
+      `).join('')}
+    </div>
+  `).join('');
+
+  m.classList.remove('hidden');
+}
+
+/* ========== FILE EXPLORER ========== */
+
+async function openFolder(dirPath) {
+  state.currentFolder = dirPath;
+  document.getElementById('folder-path').textContent = dirPath;
+  document.title = `TinyNote - ${dirPath}`;
+  await refreshExplorer();
+}
+
+async function refreshExplorer() {
+  const explorer = document.getElementById('file-explorer');
+  explorer.innerHTML = '';
+  if (!state.currentFolder) return;
+  const result = await api.listDir(state.currentFolder);
+  if (result.success) {
+    renderTree(explorer, result.items, 0, state.currentFolder);
+  } else {
+    explorer.innerHTML = '<div class="welcome-msg">Error reading folder</div>';
+  }
+}
+
+async function renderTree(parent, items, depth, parentPath) {
+  parent._loaded = true;
+  for (const item of items) {
+    const node = document.createElement('div');
+    node.className = 'tree-node';
+
+    const header = document.createElement('div');
+    header.className = 'tree-node-header';
+    header.style.paddingLeft = `${8 + depth * 16}px`;
+
+    if (item.isDirectory) {
+      const arrow = document.createElement('span');
+      arrow.className = 'tree-arrow';
+      arrow.textContent = '\u25B6';
+      header.appendChild(arrow);
+
+      header.addEventListener('click', () => toggleFolder(node, item.path, depth + 1));
+      header.addEventListener('contextmenu', (e) => {
+        e.stopPropagation();
+        showContextMenu(e.clientX, e.clientY, item.path, true);
+      });
+
+      const children = document.createElement('div');
+      children.className = 'tree-children';
+      node.appendChild(header);
+      node.appendChild(children);
+    } else {
+      const arrow = document.createElement('span');
+      arrow.className = 'tree-arrow hidden';
+      arrow.textContent = '\u00A0';
+      header.appendChild(arrow);
+
+      header.addEventListener('click', () => openFile(item.path));
+      header.addEventListener('contextmenu', (e) => {
+        e.stopPropagation();
+        showContextMenu(e.clientX, e.clientY, item.path, false);
+      });
+
+      node.appendChild(header);
+    }
+
+    const name = document.createElement('span');
+    name.className = 'tree-name';
+    name.textContent = item.name;
+    header.appendChild(name);
+
+    header.dataset.path = item.path;
+    parent.appendChild(node);
+  }
+}
+
+async function toggleFolder(node, folderPath, depth) {
+  const children = node.querySelector('.tree-children');
+  const arrow = node.querySelector('.tree-arrow');
+
+  if (children.classList.contains('open')) {
+    children.classList.remove('open');
+    arrow.classList.remove('expanded');
+    return;
+  }
+
+  if (!children._loaded) {
+    const result = await api.listDir(folderPath);
+    if (result.success) {
+      renderTree(children, result.items, depth, folderPath);
+    }
+  }
+
+  children.classList.add('open');
+  arrow.classList.add('expanded');
+}
+
+function selectFileInTree(filePath) {
+  document.querySelectorAll('.tree-node-header').forEach(el => el.classList.remove('active'));
+  const header = document.querySelector(`.tree-node-header[data-path="${CSS.escape(filePath)}"]`);
+  if (header) header.classList.add('active');
+}
+
+/* ========== TABS ========== */
+
+function renderTabs() {
+  const container = document.getElementById('tabs-container');
+  container.innerHTML = '';
+
+  for (const file of state.openFiles) {
+    const tab = document.createElement('div');
+    tab.className = 'tab' + (file.path === state.activeFilePath ? ' active' : '') + (state.dirtyFiles.has(file.path) ? ' dirty' : '');
+    tab.dataset.path = file.path;
+
+    const name = document.createElement('span');
+    name.className = 'tab-name';
+    name.textContent = basename(file.path);
+    tab.appendChild(name);
+
+    const close = document.createElement('span');
+    close.className = 'tab-close';
+    close.textContent = '\u00D7';
+    close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(file.path); });
+    tab.appendChild(close);
+
+    tab.addEventListener('click', () => switchToTab(file.path));
+    tab.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ctx = document.getElementById('context-menu');
+      ctx.innerHTML = `
+        <div class="context-item" data-action="close">Close</div>
+        <div class="context-item" data-action="close-others">Close Others</div>
+        <div class="context-item" data-action="close-all">Close All</div>
+      `;
+      ctx.style.left = e.clientX + 'px';
+      ctx.style.top = e.clientY + 'px';
+      ctx.classList.remove('hidden');
+      ctx._target = file.path;
+
+      ctx.querySelectorAll('.context-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const action = el.dataset.action;
+          if (action === 'close') closeTab(ctx._target);
+          else if (action === 'close-others') {
+            state.openFiles.filter(f => f.path !== ctx._target).forEach(f => closeTab(f.path));
+          } else if (action === 'close-all') {
+            [...state.openFiles].forEach(f => closeTab(f.path));
+          }
+          hideContextMenu();
+        });
+      });
+    });
+
+    container.appendChild(tab);
+  }
+}
+
+function switchToTab(filePath) {
+  if (state.activeFilePath === filePath) return;
+
+  if (state.activeFilePath && state.editor) {
+    const idx = state.openFiles.findIndex(f => f.path === state.activeFilePath);
+    if (idx !== -1) state.openFiles[idx].content = state.editor.getValue();
+  }
+
+  state.activeFilePath = filePath;
+  renderTabs();
+
+  const fileData = state.openFiles.find(f => f.path === filePath);
+  if (fileData) {
+    ensureEditor();
+    state.suppressDirty = true;
+    state.editor.setValue(fileData.content || '');
+    state.editor.clearHistory();
+    state.editor.setOption('mode', getLanguage(filePath));
+    state.editor.refresh();
+    state.suppressDirty = false;
+  }
+
+  selectFileInTree(filePath);
+  updateStatusBar();
+}
+
+async function closeTab(filePath) {
+  const idx = state.openFiles.findIndex(f => f.path === filePath);
+  if (idx === -1) return;
+
+  if (state.dirtyFiles.has(filePath)) {
+    const name = basename(filePath);
+    showToast(`Unsaved changes in ${name}. Use Ctrl+S to save first.`);
+    return;
+  }
+
+  state.openFiles.splice(idx, 1);
+  state.dirtyFiles.delete(filePath);
+
+  if (state.activeFilePath === filePath) {
+    if (state.openFiles.length > 0) {
+      const newIdx = Math.min(idx, state.openFiles.length - 1);
+      switchToTab(state.openFiles[newIdx].path);
+    } else {
+      state.activeFilePath = null;
+      if (state.editor) {
+        state.editor.setValue('');
+        state.editor.setOption('mode', 'text');
+      }
+      document.getElementById('welcome-screen').classList.remove('hidden');
+      renderTabs();
+      updateStatusBar();
+    }
+  } else {
+    renderTabs();
+  }
+}
+
+async function openFile(filePath) {
+  const existing = state.openFiles.find(f => f.path === filePath);
+  if (existing) {
+    switchToTab(filePath);
+    return;
+  }
+
+  const result = await api.readFile(filePath);
+  if (!result.success) {
+    showToast('Error opening file: ' + result.error);
+    return;
+  }
+
+  state.openFiles.push({ path: filePath, content: result.content });
+  state.activeFilePath = filePath;
+
+  document.getElementById('welcome-screen').classList.add('hidden');
+  ensureEditor();
+
+  state.suppressDirty = true;
+  state.editor.setValue(result.content);
+  state.editor.clearHistory();
+  state.editor.setOption('mode', getLanguage(filePath));
+  state.editor.refresh();
+  state.suppressDirty = false;
+
+  renderTabs();
+  selectFileInTree(filePath);
+  updateStatusBar();
+}
+
+/* ========== EDITOR ========== */
+
+function ensureEditor() {
+  if (state.editor) return;
+
+  const container = document.getElementById('editor-container');
+
+  state.editor = CodeMirror(container, {
+    value: '',
+    mode: 'text',
+    theme: 'material-darker',
+    lineNumbers: true,
+    lineWrapping: false,
+    indentUnit: 2,
+    tabSize: 2,
+    indentWithTabs: false,
+    matchBrackets: true,
+    autoCloseBrackets: true,
+    styleActiveLine: true,
+    foldGutter: true,
+    gutters: ['CodeMirror-foldgutter', 'CodeMirror-linenumbers'],
+    extraKeys: {
+      'Ctrl-S': () => saveCurrentFile(),
+      'Ctrl-N': () => newFile(),
+      'Ctrl-O': () => openFileDialog(),
+      'Ctrl-Shift-O': () => openFolderDialog(),
+      'Ctrl-W': () => closeCurrentTab(),
+      'Ctrl-B': () => toggleSidebar(),
+      'Ctrl-Shift-P': () => toggleCommandPalette(),
+      'Ctrl-Shift-K': () => showShortcutsModal(),
+      'Ctrl-Shift-S': () => saveAs(),
+      'Ctrl-Space': 'autocomplete',
+    },
+  });
+
+  state.editor.on('cursorActivity', updateCursorPosition);
+  state.editor.on('change', onEditorChange);
+}
+
+function updateCursorPosition() {
+  if (!state.editor || !state.activeFilePath) return;
+  const cursor = state.editor.getCursor();
+  document.getElementById('status-cursor').textContent = `Ln ${cursor.line + 1}, Col ${cursor.ch + 1}`;
+}
+
+function updateStatusBar() {
+  if (state.activeFilePath) {
+    document.getElementById('status-file').textContent = basename(state.activeFilePath);
+    const lang = getLanguage(state.activeFilePath);
+    document.getElementById('status-lang').textContent = langDisplay[lang] || 'Plain Text';
+    document.getElementById('status-cursor').textContent = 'Ln 1, Col 1';
+  } else {
+    document.getElementById('status-file').textContent = 'No file open';
+    document.getElementById('status-lang').textContent = 'Plain Text';
+    document.getElementById('status-cursor').textContent = 'Ln 1, Col 1';
+  }
+}
+
+function onEditorChange() {
+  if (state.suppressDirty || !state.activeFilePath) return;
+  if (!state.dirtyFiles.has(state.activeFilePath)) {
+    state.dirtyFiles.add(state.activeFilePath);
+    renderTabs();
+  }
+}
+
+/* ========== SAVE / NEW / OPEN ========== */
+
+async function saveCurrentFile() {
+  if (!state.activeFilePath) {
+    await saveAs();
+    return;
+  }
+
+  const content = state.editor ? state.editor.getValue() : '';
+  const result = await api.writeFile(state.activeFilePath, content);
+  if (result.success) {
+    const idx = state.openFiles.findIndex(f => f.path === state.activeFilePath);
+    if (idx !== -1) state.openFiles[idx].content = content;
+    state.dirtyFiles.delete(state.activeFilePath);
+    renderTabs();
+    showToast('Saved');
+  } else {
+    showToast('Error saving: ' + result.error);
+  }
+}
+
+async function saveAs() {
+  const result = await api.showSaveDialog({ defaultPath: state.activeFilePath || undefined });
+  if (result.canceled || !result.filePath) return;
+
+  const content = state.editor ? state.editor.getValue() : '';
+  const writeResult = await api.writeFile(result.filePath, content);
+  if (writeResult.success) {
+    const existing = state.openFiles.findIndex(f => f.path === result.filePath);
+    if (existing !== -1) state.openFiles.splice(existing, 1);
+
+    state.openFiles.push({ path: result.filePath, content });
+    state.dirtyFiles.delete(result.filePath);
+    state.activeFilePath = result.filePath;
+    state.editor.setOption('mode', getLanguage(result.filePath));
+    document.getElementById('welcome-screen').classList.add('hidden');
+    ensureEditor();
+    renderTabs();
+    selectFileInTree(result.filePath);
+    updateStatusBar();
+    showToast('Saved as ' + basename(result.filePath));
+
+    if (state.currentFolder && result.filePath.startsWith(state.currentFolder)) {
+      refreshExplorer();
+    }
+  }
+}
+
+async function newFile() {
+  const idx = state.openFiles.length;
+  const name = `untitled-${Date.now()}.txt`;
+  const path = state.currentFolder ? `${state.currentFolder}/${name}` : name;
+
+  state.openFiles.push({ path, content: '' });
+  state.activeFilePath = path;
+
+  document.getElementById('welcome-screen').classList.add('hidden');
+  ensureEditor();
+
+  state.suppressDirty = true;
+  state.editor.setValue('');
+  state.editor.clearHistory();
+  state.editor.setOption('mode', 'text');
+  state.editor.refresh();
+  state.suppressDirty = false;
+
+  renderTabs();
+  updateStatusBar();
+  state.editor.focus();
+  showToast('New file created. Press Ctrl+S to save.');
+}
+
+async function openFileDialog() {
+  const result = await api.showOpenDialog({
+    properties: ['openFile'],
+    defaultPath: state.currentFolder || undefined,
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths[0]) return;
+  await openFile(result.filePaths[0]);
+}
+
+async function openFolderDialog() {
+  const result = await api.showOpenDialog({
+    properties: ['openDirectory'],
+    defaultPath: state.currentFolder || undefined,
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths[0]) return;
+  await openFolder(result.filePaths[0]);
+}
+
+function closeCurrentTab() {
+  if (state.activeFilePath) closeTab(state.activeFilePath);
+}
+
+/* ========== SIDEBAR ========== */
+
+function toggleSidebar() {
+  state.sidebarVisible = !state.sidebarVisible;
+  document.getElementById('sidebar').style.display = state.sidebarVisible ? '' : 'none';
+  document.getElementById('resize-handle').style.display = state.sidebarVisible ? '' : 'none';
+  if (state.editor) setTimeout(() => state.editor.refresh(), 50);
+}
+
+/* ========== COMMAND PALETTE ========== */
+
+let commandPaletteVisible = false;
+let selectedCommand = -1;
+
+const commands = [
+  { name: 'Open File', shortcut: 'Ctrl+O', action: openFileDialog },
+  { name: 'Open Folder', shortcut: 'Ctrl+Shift+O', action: openFolderDialog },
+  { name: 'New File', shortcut: 'Ctrl+N', action: newFile },
+  { name: 'Save', shortcut: 'Ctrl+S', action: saveCurrentFile },
+  { name: 'Save As...', shortcut: 'Ctrl+Shift+S', action: saveAs },
+  { name: 'Close Tab', shortcut: 'Ctrl+W', action: closeCurrentTab },
+  { name: 'Toggle Sidebar', shortcut: 'Ctrl+B', action: toggleSidebar },
+  { name: 'Show Keyboard Shortcuts', shortcut: 'Ctrl+Shift+K', action: showShortcutsModal },
+  { name: 'Find', shortcut: 'Ctrl+F', action: () => { if (state.editor) state.editor.execCommand('find'); } },
+  { name: 'Replace', shortcut: 'Ctrl+H', action: () => { if (state.editor) state.editor.execCommand('replace'); } },
+  { name: 'Go to Line', shortcut: 'Ctrl+G', action: () => { if (state.editor) state.editor.execCommand('jumpToLine'); } },
+];
+
+function setupCommandPalette() {
+  const input = document.getElementById('command-input');
+  const list = document.getElementById('command-list');
+
+  input.addEventListener('input', () => {
+    filterCommands(input.value);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    const items = list.querySelectorAll('.command-item');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      selectedCommand = Math.min(selectedCommand + 1, items.length - 1);
+      highlightCommand(items);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      selectedCommand = Math.max(selectedCommand - 1, 0);
+      highlightCommand(items);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      executeCommand(items);
+    } else if (e.key === 'Escape') {
+      hideCommandPalette();
+    }
+  });
+}
+
+function highlightCommand(items) {
+  items.forEach((el, i) => el.classList.toggle('selected', i === selectedCommand));
+  if (items[selectedCommand]) items[selectedCommand].scrollIntoView({ block: 'nearest' });
+}
+
+function executeCommand(items) {
+  if (items[selectedCommand]) {
+    items[selectedCommand].click();
+  }
+}
+
+function filterCommands(query) {
+  const list = document.getElementById('command-list');
+  const lower = query.toLowerCase();
+  const filtered = commands.filter(c => c.name.toLowerCase().includes(lower));
+
+  list.innerHTML = filtered.map((c, i) => `
+    <div class="command-item" data-index="${i}">
+      <span class="cmd-name">${escapeHtml(c.name)}</span>
+      <span class="cmd-shortcut">${c.shortcut}</span>
+    </div>
+  `).join('');
+
+  selectedCommand = filtered.length > 0 ? 0 : -1;
+  list.querySelectorAll('.command-item').forEach((el, i) => {
+    if (i === selectedCommand) el.classList.add('selected');
+    el.addEventListener('click', () => {
+      commands[filtered.indexOf(commands.find(c => c.name === el.querySelector('.cmd-name').textContent))].action();
+      hideCommandPalette();
+    });
+    el.addEventListener('mouseenter', () => {
+      selectedCommand = i;
+      document.querySelectorAll('.command-item').forEach(e => e.classList.remove('selected'));
+      el.classList.add('selected');
+    });
+  });
+}
+
+function toggleCommandPalette() {
+  if (commandPaletteVisible) {
+    hideCommandPalette();
+  } else {
+    showCommandPalette();
+  }
+}
+
+function showCommandPalette() {
+  commandPaletteVisible = true;
+  const palette = document.getElementById('command-palette');
+  palette.classList.remove('hidden');
+  document.getElementById('command-input').value = '';
+  document.getElementById('command-input').focus();
+  filterCommands('');
+}
+
+function hideCommandPalette() {
+  commandPaletteVisible = false;
+  document.getElementById('command-palette').classList.add('hidden');
+  if (state.editor) state.editor.focus();
+}
+
+/* ========== CONTEXT MENU ========== */
+
+function setupContextMenu() {
+  document.addEventListener('click', () => hideContextMenu());
+  document.addEventListener('contextmenu', () => hideContextMenu());
+}
+
+function showContextMenu(x, y, targetPath, isDir) {
+  const ctx = document.getElementById('context-menu');
+  const name = basename(targetPath);
+  const isOpenFile = state.openFiles.some(f => f.path === targetPath);
+
+  let items = '';
+  if (isDir) {
+    items = `
+      <div class="context-item" data-action="new-file">New File</div>
+      <div class="context-item" data-action="new-folder">New Folder</div>
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="rename">Rename</div>
+      <div class="context-item" data-action="delete">Delete</div>
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="reveal">Reveal in File Explorer</div>
+    `;
+  } else {
+    items = `
+      <div class="context-item" data-action="open">Open</div>
+      ${isOpenFile ? '<div class="context-item" data-action="close">Close</div>' : ''}
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="rename">Rename</div>
+      <div class="context-item" data-action="delete">Delete</div>
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="reveal">Reveal in File Explorer</div>
+    `;
+  }
+
+  ctx.innerHTML = items;
+  ctx.style.left = Math.min(x, window.innerWidth - 200) + 'px';
+  ctx.style.top = Math.min(y, window.innerHeight - 200) + 'px';
+  ctx.classList.remove('hidden');
+  ctx._target = targetPath;
+  ctx._isDir = isDir;
+
+  ctx.querySelectorAll('.context-item').forEach(el => {
+    el.addEventListener('click', async () => {
+      const action = el.dataset.action;
+      const path = ctx._target;
+      const isDir = ctx._isDir;
+
+      switch (action) {
+        case 'open': await openFile(path); break;
+        case 'close': closeTab(path); break;
+        case 'new-file': createNewFile(path); break;
+        case 'new-folder': createNewFolder(path); break;
+        case 'rename': renameItem(path, isDir); break;
+        case 'delete': deleteItem(path, isDir); break;
+        case 'reveal': api.showItemInFolder(path); break;
+      }
+      hideContextMenu();
+    });
+  });
+}
+
+function hideContextMenu() {
+  document.getElementById('context-menu').classList.add('hidden');
+}
+
+async function createNewFile(parentPath) {
+  const name = prompt('Enter file name:');
+  if (!name) return;
+  const filePath = `${parentPath}/${name}`;
+  const result = await api.createFile(filePath);
+  if (result.success) {
+    showToast('File created');
+    await refreshExplorer();
+  } else {
+    showToast('Error: ' + result.error);
+  }
+}
+
+async function createNewFolder(parentPath) {
+  const name = prompt('Enter folder name:');
+  if (!name) return;
+  const dirPath = `${parentPath}/${name}`;
+  const result = await api.createFolder(dirPath);
+  if (result.success) {
+    showToast('Folder created');
+    await refreshExplorer();
+  } else {
+    showToast('Error: ' + result.error);
+  }
+}
+
+async function renameItem(targetPath, isDir) {
+  const oldName = basename(targetPath);
+  const newName = prompt('Rename to:', oldName);
+  if (!newName || newName === oldName) return;
+  const parentDir = dirname(targetPath);
+  const newPath = `${parentDir}/${newName}`;
+
+  const result = await api.renameItem(targetPath, newPath);
+  if (result.success) {
+    showToast('Renamed');
+    const idx = state.openFiles.findIndex(f => f.path === targetPath);
+    if (idx !== -1) {
+      state.openFiles[idx].path = newPath;
+      if (state.activeFilePath === targetPath) {
+        state.activeFilePath = newPath;
+      }
+      renderTabs();
+    }
+    await refreshExplorer();
+  } else {
+    showToast('Error: ' + result.error);
+  }
+}
+
+async function deleteItem(targetPath, isDir) {
+  const name = basename(targetPath);
+  if (!confirm(`Delete "${name}"?`)) return;
+
+  const result = await api.deleteItem(targetPath);
+  if (result.success) {
+    showToast('Deleted');
+    closeTab(targetPath);
+    await refreshExplorer();
+  } else {
+    showToast('Error: ' + result.error);
+  }
+}
+
+/* ========== WELCOME BUTTONS ========== */
+
+function setupWelcomeButtons() {
+  document.getElementById('welcome-open-folder').addEventListener('click', openFolderDialog);
+  document.getElementById('welcome-open-file').addEventListener('click', openFileDialog);
+  document.getElementById('welcome-new-file').addEventListener('click', newFile);
+}
+
+/* ========== RESIZE HANDLE ========== */
+
+function setupResizeHandle() {
+  const handle = document.getElementById('resize-handle');
+  let isResizing = false;
+
+  handle.addEventListener('mousedown', (e) => {
+    isResizing = true;
+    handle.classList.add('resizing');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isResizing) return;
+    const sidebar = document.getElementById('sidebar');
+    let width = e.clientX;
+    width = Math.max(150, Math.min(500, width));
+    sidebar.style.width = width + 'px';
+    sidebar.style.minWidth = 'unset';
+    sidebar.style.maxWidth = 'unset';
+    if (state.editor) state.editor.refresh();
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isResizing) {
+      isResizing = false;
+      handle.classList.remove('resizing');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+  });
+}
+
+/* ========== GLOBAL SHORTCUTS ========== */
+
+function setupGlobalShortcuts() {
+  document.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    const shift = e.shiftKey;
+    const key = e.key.toLowerCase();
+
+    if (e.key === 'Escape') {
+      if (commandPaletteVisible) { hideCommandPalette(); return; }
+      if (!document.getElementById('context-menu').classList.contains('hidden')) { hideContextMenu(); return; }
+      if (!document.getElementById('shortcuts-modal').classList.contains('hidden')) { hideShortcutsModal(); return; }
+    }
+
+    if (ctrl && key === 'b') { e.preventDefault(); toggleSidebar(); return; }
+    if (ctrl && shift && key === 'p') { e.preventDefault(); toggleCommandPalette(); return; }
+    if (ctrl && shift && key === 'k') { e.preventDefault(); showShortcutsModal(); return; }
+    if (ctrl && shift && key === 'o') { e.preventDefault(); openFolderDialog(); return; }
+    if (ctrl && shift && key === 's') { e.preventDefault(); saveAs(); return; }
+    if (ctrl && key === 'o') { e.preventDefault(); openFileDialog(); return; }
+    if (ctrl && key === 'n') { e.preventDefault(); newFile(); return; }
+    if (ctrl && key === 's') { e.preventDefault(); saveCurrentFile(); return; }
+    if (ctrl && key === 'w') { e.preventDefault(); closeCurrentTab(); return; }
+    if (ctrl && shift && key === 'w') { e.preventDefault(); [...state.openFiles].forEach(f => closeTab(f.path)); return; }
+    if (ctrl && key === 'g' && state.editor) { e.preventDefault(); state.editor.execCommand('jumpToLine'); return; }
+  });
+}
+
+/* ========== MENU LISTENER ========== */
+
+function setupMenuListener() {
+  api.onMenuAction((action) => {
+    switch (action) {
+      case 'new-file': newFile(); break;
+      case 'open-file': openFileDialog(); break;
+      case 'open-folder': openFolderDialog(); break;
+      case 'save': saveCurrentFile(); break;
+      case 'save-as': saveAs(); break;
+      case 'close-tab': closeCurrentTab(); break;
+      case 'close-all-tabs': [...state.openFiles].forEach(f => closeTab(f.path)); break;
+      case 'toggle-sidebar': toggleSidebar(); break;
+      case 'command-palette': toggleCommandPalette(); break;
+      case 'show-shortcuts': showShortcutsModal(); break;
+      case 'find': if (state.editor) state.editor.execCommand('find'); break;
+      case 'replace': if (state.editor) state.editor.execCommand('replace'); break;
+      case 'find-next': if (state.editor) state.editor.execCommand('findNext'); break;
+      case 'find-prev': if (state.editor) state.editor.execCommand('findPrev'); break;
+      case 'select-line': if (state.editor) state.editor.execCommand('selectLine'); break;
+      case 'select-next': if (state.editor) state.editor.execCommand('selectNextOccurrence'); break;
+      case 'select-all-occurrences': if (state.editor) state.editor.execCommand('selectAllOccurrences'); break;
+      case 'toggle-comment': if (state.editor) state.editor.execCommand('toggleComment'); break;
+      case 'indent': if (state.editor) state.editor.execCommand('indentMore'); break;
+      case 'outdent': if (state.editor) state.editor.execCommand('indentLess'); break;
+    }
+  });
+}

@@ -1,0 +1,15 @@
+{
+  "name": "tinynote",
+  "version": "1.0.0",
+  "description": "A cross-platform code editor with file explorer",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "win": "electron .",
+    "linux": "electron ."
+  },
+  "dependencies": {
+    "codemirror": "^5.65.16",
+    "electron": "^33.0.0"
+  }
+}
