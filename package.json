@@ -10,7 +10,8 @@
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:linux": "electron-builder --linux",
-    "dist:all": "electron-builder --win --linux"
+    "dist:mac": "electron-builder --mac",
+    "dist:all": "electron-builder --win --linux --mac"
   },
   "build": {
     "appId": "com.tinynote.app",
@@ -43,6 +44,13 @@
         "deb"
       ],
       "category": "Development"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.developer-tools"
     }
   },
   "dependencies": {

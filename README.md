@@ -14,6 +14,10 @@ A cross-platform code editor with a file explorer sidebar, markdown preview, syn
 
 Build from source (see below).
 
+### macOS
+
+Download `dist/TinyNote-1.0.0.dmg`, open it, and drag TinyNote to Applications.
+
 ### Build from source (all platforms)
 
 Requires Node.js 18+ and npm.
@@ -25,6 +29,7 @@ npm install
 npm start            # run in dev mode
 npm run dist:win     # build Windows .exe + installer
 npm run dist:linux   # build Linux AppImage + .deb
+npm run dist:mac     # build macOS .dmg + .zip
 ```
 
 Output goes to `dist/`.
