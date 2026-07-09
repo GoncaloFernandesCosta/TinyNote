@@ -7,6 +7,9 @@ const state = {
   sidebarVisible: true,
   suppressDirty: false,
   contextTarget: null,
+  theme: localStorage.getItem('tinynote-theme') || 'dark',
+  previewVisible: false,
+  previewDebounce: null,
 };
 
 function basename(p) { return p.replace(/\\/g, '/').split('/').pop(); }
@@ -71,7 +74,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupRefreshBtn();
   setupMenuBtn();
   setupModalClose();
+  setupPreviewBtn();
+  setupThemeBtn();
 
+  applyTheme(state.theme);
   const cwd = await api.getCwd();
   await openFolder(cwd);
 });
@@ -83,6 +89,7 @@ function setupRefreshBtn() {
   document.getElementById('new-file-btn').addEventListener('click', () => {
     if (state.currentFolder) createNewFile(state.currentFolder);
   });
+  document.getElementById('collapse-sidebar-btn').addEventListener('click', toggleSidebar);
 }
 
 function setupMenuBtn() {
@@ -153,7 +160,9 @@ function showShortcutsModal() {
       title: 'View',
       items: [
         ['Ctrl+B', 'Toggle Sidebar'],
+        ['Ctrl+Shift+M', 'Toggle Markdown Preview'],
         ['Ctrl+Shift+P', 'Command Palette'],
+        ['Ctrl+Shift+T', 'Toggle Theme (Dark/Light)'],
         ['Ctrl+Plus', 'Zoom In'],
         ['Ctrl+Minus', 'Zoom Out'],
         ['Ctrl+0', 'Reset Zoom'],
@@ -175,6 +184,77 @@ function showShortcutsModal() {
   `).join('');
 
   m.classList.remove('hidden');
+}
+
+/* ========== THEME ========== */
+
+function applyTheme(theme) {
+  state.theme = theme;
+  localStorage.setItem('tinynote-theme', theme);
+  document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
+  document.getElementById('dark-theme').disabled = theme !== 'dark';
+  document.getElementById('light-theme').disabled = theme !== 'light';
+  if (state.editor) {
+    state.editor.setOption('theme', theme === 'light' ? 'idea' : 'material-darker');
+    state.editor.refresh();
+  }
+  document.getElementById('status-theme').textContent = theme === 'light' ? 'LIGHT' : 'DARK';
+  document.getElementById('theme-btn').classList.toggle('active', theme === 'light');
+}
+
+function toggleTheme() {
+  applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+}
+
+/* ========== MD PREVIEW ========== */
+
+function setupPreviewBtn() {
+  document.getElementById('preview-btn').addEventListener('click', togglePreview);
+}
+
+function setupThemeBtn() {
+  document.getElementById('theme-btn').addEventListener('click', toggleTheme);
+  document.getElementById('status-theme').addEventListener('click', toggleTheme);
+}
+
+function togglePreview() {
+  if (!state.activeFilePath || getLanguage(state.activeFilePath) !== 'markdown') {
+    showToast('Open a .md file first');
+    return;
+  }
+  state.previewVisible = !state.previewVisible;
+  const preview = document.getElementById('md-preview');
+  const editorEl = document.querySelector('#editor-container .CodeMirror');
+  preview.classList.toggle('hidden', !state.previewVisible);
+  document.getElementById('preview-btn').classList.toggle('active', state.previewVisible);
+  if (state.previewVisible) {
+    preview.style.width = '50%';
+    if (editorEl) editorEl.style.width = '50%';
+    renderPreview();
+  } else {
+    preview.style.width = '';
+    if (editorEl) editorEl.style.width = '';
+  }
+  if (state.editor) setTimeout(() => state.editor.refresh(), 50);
+}
+
+function renderPreview() {
+  const preview = document.getElementById('md-preview');
+  if (!preview || preview.classList.contains('hidden')) return;
+  const content = state.editor ? state.editor.getValue() : '';
+  try {
+    preview.innerHTML = marked.parse(content);
+    preview.querySelectorAll('pre code').forEach(block => {
+      block.style.display = 'block';
+    });
+  } catch {
+    preview.innerHTML = '<p style="color:var(--accent-red)">Error rendering markdown</p>';
+  }
+}
+
+function debouncedRenderPreview() {
+  if (state.previewDebounce) clearTimeout(state.previewDebounce);
+  state.previewDebounce = setTimeout(renderPreview, 300);
 }
 
 /* ========== FILE EXPLORER ========== */
@@ -355,6 +435,15 @@ function switchToTab(filePath) {
 
   selectFileInTree(filePath);
   updateStatusBar();
+  if (state.previewVisible && getLanguage(filePath) === 'markdown') {
+    renderPreview();
+  } else if (state.previewVisible) {
+    state.previewVisible = false;
+    document.getElementById('md-preview').classList.add('hidden');
+    document.getElementById('preview-btn').classList.remove('active');
+    const editorEl = document.querySelector('#editor-container .CodeMirror');
+    if (editorEl) editorEl.style.width = '';
+  }
 }
 
 async function closeTab(filePath) {
@@ -369,6 +458,14 @@ async function closeTab(filePath) {
 
   state.openFiles.splice(idx, 1);
   state.dirtyFiles.delete(filePath);
+
+  if (state.previewVisible && state.activeFilePath === filePath) {
+    state.previewVisible = false;
+    document.getElementById('md-preview').classList.add('hidden');
+    document.getElementById('preview-btn').classList.remove('active');
+    const editorEl = document.querySelector('#editor-container .CodeMirror');
+    if (editorEl) editorEl.style.width = '';
+  }
 
   if (state.activeFilePath === filePath) {
     if (state.openFiles.length > 0) {
@@ -451,6 +548,8 @@ function ensureEditor() {
       'Ctrl-Shift-P': () => toggleCommandPalette(),
       'Ctrl-Shift-K': () => showShortcutsModal(),
       'Ctrl-Shift-S': () => saveAs(),
+      'Ctrl-Shift-M': () => togglePreview(),
+      'Ctrl-Shift-T': () => toggleTheme(),
       'Ctrl-Space': 'autocomplete',
     },
   });
@@ -476,6 +575,7 @@ function updateStatusBar() {
     document.getElementById('status-lang').textContent = 'Plain Text';
     document.getElementById('status-cursor').textContent = 'Ln 1, Col 1';
   }
+  document.getElementById('status-theme').textContent = state.theme === 'light' ? 'LIGHT' : 'DARK';
 }
 
 function onEditorChange() {
@@ -483,6 +583,9 @@ function onEditorChange() {
   if (!state.dirtyFiles.has(state.activeFilePath)) {
     state.dirtyFiles.add(state.activeFilePath);
     renderTabs();
+  }
+  if (state.previewVisible && getLanguage(state.activeFilePath) === 'markdown') {
+    debouncedRenderPreview();
   }
 }
 
@@ -602,6 +705,8 @@ const commands = [
   { name: 'Save As...', shortcut: 'Ctrl+Shift+S', action: saveAs },
   { name: 'Close Tab', shortcut: 'Ctrl+W', action: closeCurrentTab },
   { name: 'Toggle Sidebar', shortcut: 'Ctrl+B', action: toggleSidebar },
+  { name: 'Toggle Markdown Preview', shortcut: 'Ctrl+Shift+M', action: togglePreview },
+  { name: 'Toggle Theme', shortcut: 'Ctrl+Shift+T', action: toggleTheme },
   { name: 'Show Keyboard Shortcuts', shortcut: 'Ctrl+Shift+K', action: showShortcutsModal },
   { name: 'Find', shortcut: 'Ctrl+F', action: () => { if (state.editor) state.editor.execCommand('find'); } },
   { name: 'Replace', shortcut: 'Ctrl+H', action: () => { if (state.editor) state.editor.execCommand('replace'); } },
@@ -832,6 +937,7 @@ function setupWelcomeButtons() {
   document.getElementById('welcome-open-folder').addEventListener('click', openFolderDialog);
   document.getElementById('welcome-open-file').addEventListener('click', openFileDialog);
   document.getElementById('welcome-new-file').addEventListener('click', newFile);
+  document.getElementById('open-folder-btn').addEventListener('click', openFolderDialog);
 }
 
 /* ========== RESIZE HANDLE ========== */
@@ -892,6 +998,8 @@ function setupGlobalShortcuts() {
     if (ctrl && key === 's') { e.preventDefault(); saveCurrentFile(); return; }
     if (ctrl && key === 'w') { e.preventDefault(); closeCurrentTab(); return; }
     if (ctrl && shift && key === 'w') { e.preventDefault(); [...state.openFiles].forEach(f => closeTab(f.path)); return; }
+    if (ctrl && shift && key === 'm') { e.preventDefault(); togglePreview(); return; }
+    if (ctrl && shift && key === 't') { e.preventDefault(); toggleTheme(); return; }
     if (ctrl && key === 'g' && state.editor) { e.preventDefault(); state.editor.execCommand('jumpToLine'); return; }
   });
 }
@@ -909,6 +1017,9 @@ function setupMenuListener() {
       case 'close-tab': closeCurrentTab(); break;
       case 'close-all-tabs': [...state.openFiles].forEach(f => closeTab(f.path)); break;
       case 'toggle-sidebar': toggleSidebar(); break;
+      case 'toggle-preview': togglePreview(); break;
+      case 'theme-dark': applyTheme('dark'); break;
+      case 'theme-light': applyTheme('light'); break;
       case 'command-palette': toggleCommandPalette(); break;
       case 'show-shortcuts': showShortcutsModal(); break;
       case 'find': if (state.editor) state.editor.execCommand('find'); break;

@@ -3,11 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:;">
   <title>TinyNote</title>
   <link rel="stylesheet" href="node_modules/codemirror/lib/codemirror.css">
   <link rel="stylesheet" href="node_modules/codemirror/addon/dialog/dialog.css">
   <link rel="stylesheet" href="node_modules/codemirror/addon/fold/foldgutter.css">
+  <link rel="stylesheet" href="node_modules/codemirror/theme/material-darker.css" id="dark-theme">
+  <link rel="stylesheet" href="node_modules/codemirror/theme/idea.css" id="light-theme" disabled>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,6 +18,7 @@
       <div class="sidebar-header">
         <span class="sidebar-title">EXPLORER</span>
         <div class="sidebar-actions">
+          <button id="collapse-sidebar-btn" class="sidebar-btn" title="Collapse Sidebar (Ctrl+B)">&#x25C0;</button>
           <button id="new-file-btn" class="sidebar-btn" title="New File">+</button>
           <button id="refresh-btn" class="sidebar-btn" title="Refresh">&#x21bb;</button>
         </div>
@@ -35,10 +38,13 @@
       <div id="tab-bar">
         <div id="tabs-container"></div>
         <div class="tab-bar-spacer"></div>
-        <div class="tab-bar-menu-btn" id="menu-btn" title="Menu (Alt)">&#x2261;</div>
+          <button class="tb-btn" id="preview-btn" title="Toggle Markdown Preview (Ctrl+Shift+M)">&#x1F4DD;</button>
+          <button class="tb-btn" id="theme-btn" title="Toggle Theme (Ctrl+Shift+T)">&#x25D0;</button>
+          <div class="tab-bar-menu-btn" id="menu-btn" title="Menu (Alt)">&#x2261;</div>
       </div>
 
       <div id="editor-container">
+        <div id="md-preview" class="hidden"></div>
         <div id="welcome-screen">
           <div class="welcome-logo">TinyNote</div>
           <div class="welcome-subtitle">Code Editor</div>
@@ -54,6 +60,8 @@
             <span>Ctrl+S &mdash; Save</span>
             <span>Ctrl+B &mdash; Toggle Sidebar</span>
             <span>Ctrl+Shift+P &mdash; Command Palette</span>
+            <span>Ctrl+Shift+M &mdash; Markdown Preview</span>
+            <span>Ctrl+Shift+T &mdash; Toggle Theme</span>
             <span>Alt &mdash; Show Menu</span>
           </div>
         </div>
@@ -68,6 +76,7 @@
           <span id="status-encoding">UTF-8</span>
           <span id="status-lineend">LF</span>
           <span id="status-lang">Plain Text</span>
+          <span class="status-theme-btn" id="status-theme" title="Toggle Theme (Ctrl+Shift+T)">DARK</span>
         </div>
       </div>
     </div>
@@ -124,6 +133,7 @@
   <script src="node_modules/codemirror/addon/hint/html-hint.js"></script>
   <script src="node_modules/codemirror/addon/hint/css-hint.js"></script>
   <script src="node_modules/codemirror/addon/hint/anyword-hint.js"></script>
+  <script src="node_modules/marked/lib/marked.umd.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

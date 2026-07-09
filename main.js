@@ -76,6 +76,15 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+B', click: () => mainWindow.webContents.send('menu-action', 'toggle-sidebar') },
+        { label: 'Toggle Markdown Preview', accelerator: 'CmdOrCtrl+Shift+M', click: () => mainWindow.webContents.send('menu-action', 'toggle-preview') },
+        { type: 'separator' },
+        {
+          label: 'Theme',
+          submenu: [
+            { label: 'Dark Theme', accelerator: 'CmdOrCtrl+Shift+T', click: () => mainWindow.webContents.send('menu-action', 'theme-dark') },
+            { label: 'Light Theme', click: () => mainWindow.webContents.send('menu-action', 'theme-light') },
+          ],
+        },
         { type: 'separator' },
         { label: 'Command Palette...', accelerator: 'CmdOrCtrl+Shift+P', click: () => mainWindow.webContents.send('menu-action', 'command-palette') },
         { type: 'separator' },
