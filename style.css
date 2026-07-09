@@ -158,6 +158,30 @@ html, body {
   flex-shrink: 0;
 }
 
+#search-bar {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+#explorer-search {
+  width: 100%;
+  padding: 5px 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  outline: none;
+  transition: border-color 0.15s;
+}
+#explorer-search:focus {
+  border-color: var(--accent-blue);
+}
+#explorer-search::placeholder {
+  color: var(--text-muted);
+}
+
 #file-explorer {
   flex: 1;
   overflow-y: auto;

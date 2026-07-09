@@ -76,6 +76,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupModalClose();
   setupPreviewBtn();
   setupThemeBtn();
+  setupExplorerSearch();
 
   applyTheme(state.theme);
   const cwd = await api.getCwd();
@@ -269,6 +270,7 @@ async function openFolder(dirPath) {
 async function refreshExplorer() {
   const explorer = document.getElementById('file-explorer');
   explorer.innerHTML = '';
+  document.getElementById('explorer-search').value = '';
   if (!state.currentFolder) return;
   const result = await api.listDir(state.currentFolder);
   if (result.success) {
@@ -348,12 +350,87 @@ async function toggleFolder(node, folderPath, depth) {
 
   children.classList.add('open');
   arrow.classList.add('expanded');
+
+  const searchVal = document.getElementById('explorer-search').value.trim();
+  if (searchVal) {
+    const childNodes = [...children.querySelectorAll(':scope > .tree-node')];
+    childNodes.forEach(c => {
+      walkAndFilter(c, searchVal.toLowerCase(), searchVal.startsWith('.'));
+    });
+  }
 }
 
 function selectFileInTree(filePath) {
   document.querySelectorAll('.tree-node-header').forEach(el => el.classList.remove('active'));
   const header = document.querySelector(`.tree-node-header[data-path="${CSS.escape(filePath)}"]`);
   if (header) header.classList.add('active');
+}
+
+/* ========== EXPLORER SEARCH ========== */
+
+function setupExplorerSearch() {
+  const input = document.getElementById('explorer-search');
+  let debounce = null;
+  input.addEventListener('input', () => {
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(() => filterExplorer(input.value), 150);
+  });
+}
+
+function filterExplorer(query) {
+  const allNodes = [...document.querySelectorAll('#file-explorer > .tree-node')];
+  if (!allNodes.length) return;
+
+  const lower = query.trim().toLowerCase();
+  const isTypeSearch = lower.startsWith('.');
+
+  allNodes.forEach(node => walkAndFilter(node, lower, isTypeSearch));
+}
+
+function walkAndFilter(node, query, isTypeSearch) {
+  const nameEl = node.querySelector(':scope > .tree-node-header > .tree-name');
+  if (!nameEl) return;
+
+  const name = nameEl.textContent;
+  let match = false;
+
+  if (!query) {
+    match = true;
+  } else if (isTypeSearch) {
+    match = name.toLowerCase().endsWith(query) || name.toLowerCase().includes(query);
+  } else {
+    match = name.toLowerCase().includes(query);
+  }
+
+  const children = node.querySelector(':scope > .tree-children');
+  if (children) {
+    const childNodes = [...children.querySelectorAll(':scope > .tree-node')];
+    if (childNodes.length) {
+      let childMatch = false;
+      childNodes.forEach(c => {
+        if (walkAndFilter(c, query, isTypeSearch)) childMatch = true;
+      });
+
+      if (!query) {
+        children.style.display = '';
+        const arrow = node.querySelector(':scope > .tree-node-header > .tree-arrow');
+        if (arrow) arrow.classList.remove('expanded');
+      } else if (childMatch) {
+        match = true;
+        children.style.display = 'block';
+        const arrow = node.querySelector(':scope > .tree-node-header > .tree-arrow');
+        if (arrow) arrow.classList.add('expanded');
+      } else {
+        children.style.display = 'none';
+      }
+    }
+  }
+
+  node.style.display = match ? '' : 'none';
+  if (nameEl.closest('.tree-node-header')) {
+    nameEl.closest('.tree-node-header').dataset.match = match ? '1' : '0';
+  }
+  return match;
 }
 
 /* ========== TABS ========== */
