@@ -148,14 +148,27 @@ html, body {
 }
 
 .sidebar-folder-path {
-  padding: 6px 12px;
-  font-size: 11px;
-  color: var(--text-muted);
+  padding: 4px 8px;
   border-bottom: 1px solid var(--border-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   flex-shrink: 0;
+}
+#folder-path {
+  width: 100%;
+  padding: 4px 6px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-family: var(--font-main);
+  outline: none;
+  transition: border-color 0.15s;
+}
+#folder-path:focus {
+  border-color: var(--accent-blue);
+}
+#folder-path::placeholder {
+  color: var(--text-muted);
 }
 
 #search-bar {
@@ -308,25 +321,8 @@ html, body {
 .icon-yaml::before { content: '\2691'; color: #cb171e; }
 .icon-sh::before { content: '\2691'; color: #89e051; }
 
-.sidebar-footer {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border-color);
-  flex-shrink: 0;
-}
-
-.sidebar-footer-btn {
-  width: 100%;
-  padding: 5px 12px;
-  background: var(--accent-blue);
-  color: #fff;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 12px;
-  font-family: var(--font-ui);
-}
-.sidebar-footer-btn:hover {
-  background: #8b5cf6;
+[data-theme="custom"] {
+  --tab-active-text: var(--highlight-text, #fff);
 }
 
 /* ========== RESIZE HANDLE ========== */
@@ -1010,6 +1006,24 @@ html, body {
   outline: none;
   width: calc(100% - 40px);
   font-family: var(--font-ui);
+}
+
+.inline-input-container {
+  display: flex;
+  align-items: center;
+  padding: 3px 0;
+  height: 26px;
+}
+.inline-input {
+  background: var(--bg-primary);
+  border: 1px solid var(--accent-blue);
+  color: var(--text-primary);
+  font-size: 13px;
+  padding: 2px 6px;
+  outline: none;
+  flex: 1;
+  font-family: var(--font-ui);
+  min-width: 0;
 }
 
 /* ========== SCROLLBAR (global) ========== */

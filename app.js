@@ -8,6 +8,7 @@ const state = {
   suppressDirty: false,
   contextTarget: null,
   theme: localStorage.getItem('tinynote-theme') || 'dark',
+  customTheme: JSON.parse(localStorage.getItem('tinynote-custom-theme') || 'null'),
   previewVisible: false,
   previewDebounce: null,
 };
@@ -79,8 +80,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupExplorerSearch();
 
   applyTheme(state.theme);
-  const cwd = await api.getCwd();
-  await openFolder(cwd);
+  setupFolderPathInput();
+  const docsPath = await api.getDocumentsPath();
+  const lastFolder = localStorage.getItem('tinynote-last-folder');
+  let startFolder = docsPath;
+  if (lastFolder) {
+    const exists = await api.pathExists(lastFolder);
+    if (exists) startFolder = lastFolder;
+  }
+  await openFolder(startFolder);
 });
 
 function setupRefreshBtn() {
@@ -89,6 +97,9 @@ function setupRefreshBtn() {
   });
   document.getElementById('new-file-btn').addEventListener('click', () => {
     if (state.currentFolder) createNewFile(state.currentFolder);
+  });
+  document.getElementById('new-folder-btn').addEventListener('click', () => {
+    if (state.currentFolder) createNewFolder(state.currentFolder);
   });
   document.getElementById('collapse-sidebar-btn').addEventListener('click', toggleSidebar);
 }
@@ -195,16 +206,71 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark');
   document.getElementById('dark-theme').disabled = theme !== 'dark';
   document.getElementById('light-theme').disabled = theme !== 'light';
-  if (state.editor) {
-    state.editor.setOption('theme', theme === 'light' ? 'idea' : 'material-darker');
-    state.editor.refresh();
+
+  if (state.customTheme && theme === 'custom') {
+    const vars = state.customTheme;
+    const root = document.documentElement;
+    Object.keys(vars).forEach(key => {
+      root.style.setProperty(`--${key}`, vars[key]);
+    });
+    document.documentElement.setAttribute('data-theme', 'custom');
+    document.getElementById('dark-theme').disabled = true;
+    document.getElementById('light-theme').disabled = true;
+    if (state.editor) {
+      state.editor.setOption('theme', vars['cm-theme'] || 'material-darker');
+      state.editor.refresh();
+    }
+  } else {
+    if (state.theme !== 'custom') {
+      document.documentElement.removeAttribute('style');
+    }
+    if (state.editor) {
+      state.editor.setOption('theme', theme === 'light' ? 'idea' : 'material-darker');
+      state.editor.refresh();
+    }
   }
-  document.getElementById('status-theme').textContent = theme === 'light' ? 'LIGHT' : 'DARK';
-  document.getElementById('theme-btn').classList.toggle('active', theme === 'light');
+  document.getElementById('status-theme').textContent = theme === 'custom' ? (state.customTheme?.name || 'CUSTOM') : (theme === 'light' ? 'LIGHT' : 'DARK');
+  document.getElementById('theme-btn').classList.toggle('active', theme === 'light' || theme === 'custom');
 }
 
 function toggleTheme() {
-  applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  const themes = ['dark', 'light'];
+  if (state.customTheme) themes.push('custom');
+  const idx = themes.indexOf(state.theme);
+  const next = themes[(idx + 1) % themes.length];
+  applyTheme(next);
+}
+
+async function loadCustomTheme() {
+  const result = await api.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: 'JSON Files', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths[0]) return;
+
+  const jsonResult = await api.readJsonFile(result.filePaths[0]);
+  if (!jsonResult.success) {
+    showToast('Error reading theme: ' + jsonResult.error);
+    return;
+  }
+
+  const data = jsonResult.data;
+  if (!data || typeof data !== 'object') {
+    showToast('Invalid theme file format');
+    return;
+  }
+
+  state.customTheme = data;
+  localStorage.setItem('tinynote-custom-theme', JSON.stringify(data));
+  applyTheme('custom');
+  showToast(`Theme "${data.name || 'Custom'}" loaded`);
+}
+
+function removeCustomTheme() {
+  state.customTheme = null;
+  localStorage.removeItem('tinynote-custom-theme');
+  applyTheme('dark');
+  showToast('Custom theme removed');
 }
 
 /* ========== MD PREVIEW ========== */
@@ -262,9 +328,34 @@ function debouncedRenderPreview() {
 
 async function openFolder(dirPath) {
   state.currentFolder = dirPath;
-  document.getElementById('folder-path').textContent = dirPath;
+  localStorage.setItem('tinynote-last-folder', dirPath);
+  document.getElementById('folder-path').value = dirPath;
   document.title = `TinyNote - ${dirPath}`;
   await refreshExplorer();
+}
+
+function setupFolderPathInput() {
+  const input = document.getElementById('folder-path');
+  input.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const val = input.value.trim();
+      if (!val) return;
+      const exists = await api.pathExists(val);
+      if (exists) {
+        await openFolder(val);
+      } else {
+        showToast('Path does not exist: ' + val);
+        input.value = state.currentFolder || '';
+      }
+    } else if (e.key === 'Escape') {
+      input.value = state.currentFolder || '';
+      input.blur();
+    }
+  });
+  input.addEventListener('blur', () => {
+    input.value = state.currentFolder || '';
+  });
 }
 
 async function refreshExplorer() {
@@ -456,32 +547,17 @@ function renderTabs() {
     tab.appendChild(close);
 
     tab.addEventListener('click', () => switchToTab(file.path));
+    tab.addEventListener('auxclick', (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTab(file.path);
+      }
+    });
     tab.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const ctx = document.getElementById('context-menu');
-      ctx.innerHTML = `
-        <div class="context-item" data-action="close">Close</div>
-        <div class="context-item" data-action="close-others">Close Others</div>
-        <div class="context-item" data-action="close-all">Close All</div>
-      `;
-      ctx.style.left = e.clientX + 'px';
-      ctx.style.top = e.clientY + 'px';
-      ctx.classList.remove('hidden');
-      ctx._target = file.path;
-
-      ctx.querySelectorAll('.context-item').forEach(el => {
-        el.addEventListener('click', () => {
-          const action = el.dataset.action;
-          if (action === 'close') closeTab(ctx._target);
-          else if (action === 'close-others') {
-            state.openFiles.filter(f => f.path !== ctx._target).forEach(f => closeTab(f.path));
-          } else if (action === 'close-all') {
-            [...state.openFiles].forEach(f => closeTab(f.path));
-          }
-          hideContextMenu();
-        });
-      });
+      closeTab(file.path);
     });
 
     container.appendChild(tab);
@@ -784,6 +860,8 @@ const commands = [
   { name: 'Toggle Sidebar', shortcut: 'Ctrl+B', action: toggleSidebar },
   { name: 'Toggle Markdown Preview', shortcut: 'Ctrl+Shift+M', action: togglePreview },
   { name: 'Toggle Theme', shortcut: 'Ctrl+Shift+T', action: toggleTheme },
+  { name: 'Load Custom Theme (JSON)', shortcut: '', action: loadCustomTheme },
+  { name: 'Remove Custom Theme', shortcut: '', action: removeCustomTheme },
   { name: 'Show Keyboard Shortcuts', shortcut: 'Ctrl+Shift+K', action: showShortcutsModal },
   { name: 'Find', shortcut: 'Ctrl+F', action: () => { if (state.editor) state.editor.execCommand('find'); } },
   { name: 'Replace', shortcut: 'Ctrl+H', action: () => { if (state.editor) state.editor.execCommand('replace'); } },
@@ -945,53 +1023,135 @@ function hideContextMenu() {
 }
 
 async function createNewFile(parentPath) {
-  const name = prompt('Enter file name:');
-  if (!name) return;
-  const filePath = `${parentPath}/${name}`;
-  const result = await api.createFile(filePath);
-  if (result.success) {
-    showToast('File created');
-    await refreshExplorer();
-  } else {
-    showToast('Error: ' + result.error);
-  }
+  const explorer = document.getElementById('file-explorer');
+  const existing = explorer.querySelector('.inline-input-container');
+  if (existing) existing.remove();
+
+  const container = document.createElement('div');
+  container.className = 'inline-input-container';
+  container.style.paddingLeft = '24px';
+
+  const input = document.createElement('input');
+  input.className = 'inline-input';
+  input.type = 'text';
+  input.placeholder = 'New file name...';
+  container.appendChild(input);
+  explorer.prepend(container);
+  input.focus();
+
+  const finish = async () => {
+    const name = input.value.trim();
+    container.remove();
+    if (!name) return;
+    const filePath = `${parentPath}/${name}`;
+    const result = await api.createFile(filePath);
+    if (result.success) {
+      showToast('File created');
+      await refreshExplorer();
+    } else {
+      showToast('Error: ' + result.error);
+    }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(); }
+    else if (e.key === 'Escape') { container.remove(); }
+    e.stopPropagation();
+  });
+  input.addEventListener('blur', finish);
 }
 
 async function createNewFolder(parentPath) {
-  const name = prompt('Enter folder name:');
-  if (!name) return;
-  const dirPath = `${parentPath}/${name}`;
-  const result = await api.createFolder(dirPath);
-  if (result.success) {
-    showToast('Folder created');
-    await refreshExplorer();
-  } else {
-    showToast('Error: ' + result.error);
-  }
+  const explorer = document.getElementById('file-explorer');
+  const existing = explorer.querySelector('.inline-input-container');
+  if (existing) existing.remove();
+
+  const container = document.createElement('div');
+  container.className = 'inline-input-container';
+  container.style.paddingLeft = '24px';
+
+  const input = document.createElement('input');
+  input.className = 'inline-input';
+  input.type = 'text';
+  input.placeholder = 'New folder name...';
+  container.appendChild(input);
+  explorer.prepend(container);
+  input.focus();
+
+  const finish = async () => {
+    const name = input.value.trim();
+    container.remove();
+    if (!name) return;
+    const dirPath = `${parentPath}/${name}`;
+    const result = await api.createFolder(dirPath);
+    if (result.success) {
+      showToast('Folder created');
+      await refreshExplorer();
+    } else {
+      showToast('Error: ' + result.error);
+    }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(); }
+    else if (e.key === 'Escape') { container.remove(); }
+    e.stopPropagation();
+  });
+  input.addEventListener('blur', finish);
 }
 
-async function renameItem(targetPath, isDir) {
-  const oldName = basename(targetPath);
-  const newName = prompt('Rename to:', oldName);
-  if (!newName || newName === oldName) return;
-  const parentDir = dirname(targetPath);
-  const newPath = `${parentDir}/${newName}`;
+function renameItem(targetPath, isDir) {
+  const header = document.querySelector(`.tree-node-header[data-path="${CSS.escape(targetPath)}"]`);
+  if (!header) return;
 
-  const result = await api.renameItem(targetPath, newPath);
-  if (result.success) {
-    showToast('Renamed');
-    const idx = state.openFiles.findIndex(f => f.path === targetPath);
-    if (idx !== -1) {
-      state.openFiles[idx].path = newPath;
-      if (state.activeFilePath === targetPath) {
-        state.activeFilePath = newPath;
+  const nameEl = header.querySelector('.tree-name');
+  if (!nameEl) return;
+
+  const oldName = basename(targetPath);
+  const input = document.createElement('input');
+  input.className = 'inline-input';
+  input.type = 'text';
+  input.value = oldName;
+  input.style.width = '120px';
+  input.style.flex = 'none';
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+
+  const finish = async () => {
+    const newName = input.value.trim();
+    const currentNameEl = document.createElement('span');
+    currentNameEl.className = 'tree-name';
+    currentNameEl.textContent = newName || oldName;
+    input.replaceWith(currentNameEl);
+
+    if (!newName || newName === oldName) return;
+    const parentDir = dirname(targetPath);
+    const newPath = `${parentDir}/${newName}`;
+
+    const result = await api.renameItem(targetPath, newPath);
+    if (result.success) {
+      showToast('Renamed');
+      const idx = state.openFiles.findIndex(f => f.path === targetPath);
+      if (idx !== -1) {
+        state.openFiles[idx].path = newPath;
+        if (state.activeFilePath === targetPath) {
+          state.activeFilePath = newPath;
+        }
+        renderTabs();
       }
-      renderTabs();
+      await refreshExplorer();
+    } else {
+      showToast('Error: ' + result.error);
     }
-    await refreshExplorer();
-  } else {
-    showToast('Error: ' + result.error);
-  }
+  };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(); }
+    else if (e.key === 'Escape') { input.value = oldName; finish(); }
+    e.stopPropagation();
+  });
+  input.addEventListener('blur', finish);
 }
 
 async function deleteItem(targetPath, isDir) {
@@ -1084,6 +1244,9 @@ function setupGlobalShortcuts() {
 /* ========== MENU LISTENER ========== */
 
 function setupMenuListener() {
+  api.onOpenFilePath((filePath) => {
+    openFile(filePath);
+  });
   api.onMenuAction((action) => {
     switch (action) {
       case 'new-file': newFile(); break;
@@ -1097,6 +1260,8 @@ function setupMenuListener() {
       case 'toggle-preview': togglePreview(); break;
       case 'theme-dark': applyTheme('dark'); break;
       case 'theme-light': applyTheme('light'); break;
+      case 'theme-custom-load': loadCustomTheme(); break;
+      case 'theme-custom-remove': removeCustomTheme(); break;
       case 'command-palette': toggleCommandPalette(); break;
       case 'show-shortcuts': showShortcutsModal(); break;
       case 'find': if (state.editor) state.editor.execCommand('find'); break;

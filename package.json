@@ -19,6 +19,34 @@
     "directories": {
       "output": "dist"
     },
+    "fileAssociations": [
+      { "ext": "txt", "description": "Text File" },
+      { "ext": "md", "description": "Markdown File" },
+      { "ext": "js", "description": "JavaScript File" },
+      { "ext": "jsx", "description": "JSX File" },
+      { "ext": "ts", "description": "TypeScript File" },
+      { "ext": "tsx", "description": "TSX File" },
+      { "ext": "json", "description": "JSON File" },
+      { "ext": "html", "description": "HTML File" },
+      { "ext": "css", "description": "CSS File" },
+      { "ext": "py", "description": "Python File" },
+      { "ext": "go", "description": "Go Source File" },
+      { "ext": "rb", "description": "Ruby File" },
+      { "ext": "rs", "description": "Rust File" },
+      { "ext": "java", "description": "Java File" },
+      { "ext": "c", "description": "C Source File" },
+      { "ext": "cpp", "description": "C++ Source File" },
+      { "ext": "h", "description": "Header File" },
+      { "ext": "yaml", "description": "YAML File" },
+      { "ext": "yml", "description": "YAML File" },
+      { "ext": "xml", "description": "XML File" },
+      { "ext": "sh", "description": "Shell Script" },
+      { "ext": "toml", "description": "TOML File" },
+      { "ext": "sql", "description": "SQL File" },
+      { "ext": "graphql", "description": "GraphQL File" },
+      { "ext": "vue", "description": "Vue File" },
+      { "ext": "svelte", "description": "Svelte File" }
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -36,7 +64,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "perMachine": true,
+      "include": "installer.nsh"
     },
     "linux": {
       "target": [

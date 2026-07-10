@@ -18,21 +18,23 @@
       <div class="sidebar-header">
         <span class="sidebar-title">EXPLORER</span>
         <div class="sidebar-actions">
-          <button id="collapse-sidebar-btn" class="sidebar-btn" title="Collapse Sidebar (Ctrl+B)">&#x25C0;</button>
-          <button id="new-file-btn" class="sidebar-btn" title="New File">+</button>
+          <button id="open-folder-btn" class="sidebar-btn" title="Open Folder (Ctrl+Shift+O)">&#x1F4C2;</button>
+          <button id="new-file-btn" class="sidebar-btn" title="New File (Ctrl+N)">+</button>
+          <button id="new-folder-btn" class="sidebar-btn" title="New Folder">&#x1F4C1;</button>
           <button id="refresh-btn" class="sidebar-btn" title="Refresh">&#x21bb;</button>
+          <button id="collapse-sidebar-btn" class="sidebar-btn" title="Collapse Sidebar (Ctrl+B)">&#x25C0;</button>
         </div>
       </div>
-      <div class="sidebar-folder-path" id="folder-path"></div>
+      <div class="sidebar-folder-path" id="folder-path-container">
+        <input id="folder-path" type="text" spellcheck="false" placeholder="Enter folder path...">
+      </div>
       <div id="search-bar">
         <input id="explorer-search" type="text" placeholder="Filter by name or type (e.g. .js)..." spellcheck="false">
       </div>
       <div id="file-explorer">
         <div class="welcome-msg">Open a folder to start exploring files</div>
       </div>
-      <div class="sidebar-footer">
-        <button id="open-folder-btn" class="sidebar-footer-btn">Open Folder</button>
-      </div>
+
     </div>
 
     <div id="resize-handle"></div>

@@ -4,6 +4,8 @@ const fs = require('fs');
 const os = require('os');
 
 let mainWindow;
+const gotTheLock = app.requestSingleInstanceLock();
+const fileToOpen = process.argv.find(a => a !== process.execPath && !a.startsWith('--') && !a.startsWith('-') && path.extname(a) !== '');
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -22,6 +24,27 @@ function createWindow() {
 
   mainWindow.loadFile('index.html');
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenu()));
+
+  if (fileToOpen) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      mainWindow.webContents.send('open-file-path', path.resolve(fileToOpen));
+    });
+  }
+}
+
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const argFile = argv.find(a => a !== process.execPath && !a.startsWith('--') && !a.startsWith('-') && path.extname(a) !== '');
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+      if (argFile) {
+        mainWindow.webContents.send('open-file-path', path.resolve(argFile));
+      }
+    }
+  });
 }
 
 function buildMenu() {
@@ -83,6 +106,9 @@ function buildMenu() {
           submenu: [
             { label: 'Dark Theme', accelerator: 'CmdOrCtrl+Shift+T', click: () => mainWindow.webContents.send('menu-action', 'theme-dark') },
             { label: 'Light Theme', click: () => mainWindow.webContents.send('menu-action', 'theme-light') },
+            { type: 'separator' },
+            { label: 'Load Custom Theme (JSON)...', click: () => mainWindow.webContents.send('menu-action', 'theme-custom-load') },
+            { label: 'Remove Custom Theme', click: () => mainWindow.webContents.send('menu-action', 'theme-custom-remove') },
           ],
         },
         { type: 'separator' },
@@ -209,14 +235,28 @@ ipcMain.handle('show-save-dialog', async (_e, options) => {
 
 ipcMain.handle('get-home-dir', () => os.homedir());
 ipcMain.handle('get-cwd', () => process.cwd());
+ipcMain.handle('get-documents-path', () => path.join(os.homedir(), 'Documents'));
 ipcMain.handle('show-item-in-folder', (_e, targetPath) => shell.showItemInFolder(targetPath));
 ipcMain.handle('path-exists', async (_e, targetPath) => {
   try { await fs.promises.access(targetPath); return true; } catch { return false; }
 });
 
+let menuVisible = false;
+
 ipcMain.handle('show-menu', () => {
   if (mainWindow) {
-    mainWindow.setMenuBarVisibility(!mainWindow.isMenuBarVisible());
+    menuVisible = !menuVisible;
+    mainWindow.setMenuBarVisibility(menuVisible);
+    mainWindow.setAutoHideMenuBar(!menuVisible);
+  }
+});
+
+ipcMain.handle('read-json-file', async (_e, filePath) => {
+  try {
+    const content = await fs.promises.readFile(filePath, 'utf-8');
+    return { success: true, data: JSON.parse(content) };
+  } catch (err) {
+    return { success: false, error: err.message };
   }
 });
 
