@@ -11,6 +11,7 @@ const state = {
   customTheme: JSON.parse(localStorage.getItem('tinynote-custom-theme') || 'null'),
   previewVisible: false,
   previewDebounce: null,
+  expandedFolders: new Set(),
 };
 
 function basename(p) { return p.replace(/\\/g, '/').split('/').pop(); }
@@ -419,6 +420,10 @@ async function renderTree(parent, items, depth, parentPath) {
 
     header.dataset.path = item.path;
     parent.appendChild(node);
+
+    if (item.isDirectory && state.expandedFolders.has(item.path)) {
+      await toggleFolder(node, item.path, depth + 1);
+    }
   }
 }
 
@@ -429,18 +434,20 @@ async function toggleFolder(node, folderPath, depth) {
   if (children.classList.contains('open')) {
     children.classList.remove('open');
     arrow.classList.remove('expanded');
+    state.expandedFolders.delete(folderPath);
     return;
   }
 
   if (!children._loaded) {
     const result = await api.listDir(folderPath);
     if (result.success) {
-      renderTree(children, result.items, depth, folderPath);
+      await renderTree(children, result.items, depth, folderPath);
     }
   }
 
   children.classList.add('open');
   arrow.classList.add('expanded');
+  state.expandedFolders.add(folderPath);
 
   const searchVal = document.getElementById('explorer-search').value.trim();
   if (searchVal) {
