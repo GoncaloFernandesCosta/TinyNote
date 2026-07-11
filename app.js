@@ -961,15 +961,34 @@ function hideCommandPalette() {
 function setupContextMenu() {
   document.addEventListener('click', () => hideContextMenu());
   document.addEventListener('contextmenu', () => hideContextMenu());
+  
+  const explorer = document.getElementById('file-explorer');
+  if (explorer) {
+    explorer.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.tree-node-header')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.currentFolder) {
+        showContextMenu(e.clientX, e.clientY, state.currentFolder, true, true);
+      }
+    });
+  }
 }
 
-function showContextMenu(x, y, targetPath, isDir) {
+function showContextMenu(x, y, targetPath, isDir, isEmptySpace = false) {
   const ctx = document.getElementById('context-menu');
   const name = basename(targetPath);
   const isOpenFile = state.openFiles.some(f => f.path === targetPath);
 
   let items = '';
-  if (isDir) {
+  if (isEmptySpace) {
+    items = `
+      <div class="context-item" data-action="new-file">New File</div>
+      <div class="context-item" data-action="new-folder">New Folder</div>
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="reveal">Reveal in File Explorer</div>
+    `;
+  } else if (isDir) {
     items = `
       <div class="context-item" data-action="new-file">New File</div>
       <div class="context-item" data-action="new-folder">New Folder</div>
@@ -983,6 +1002,9 @@ function showContextMenu(x, y, targetPath, isDir) {
     items = `
       <div class="context-item" data-action="open">Open</div>
       ${isOpenFile ? '<div class="context-item" data-action="close">Close</div>' : ''}
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="new-file">New File</div>
+      <div class="context-item" data-action="new-folder">New Folder</div>
       <div class="context-separator"></div>
       <div class="context-item" data-action="rename">Rename</div>
       <div class="context-item" data-action="delete">Delete</div>
@@ -1007,8 +1029,8 @@ function showContextMenu(x, y, targetPath, isDir) {
       switch (action) {
         case 'open': await openFile(path); break;
         case 'close': closeTab(path); break;
-        case 'new-file': createNewFile(path); break;
-        case 'new-folder': createNewFolder(path); break;
+        case 'new-file': createNewFile(isDir || isEmptySpace ? path : dirname(path)); break;
+        case 'new-folder': createNewFolder(isDir || isEmptySpace ? path : dirname(path)); break;
         case 'rename': renameItem(path, isDir); break;
         case 'delete': deleteItem(path, isDir); break;
         case 'reveal': api.showItemInFolder(path); break;
