@@ -1044,6 +1044,35 @@ function hideContextMenu() {
   document.getElementById('context-menu').classList.add('hidden');
 }
 
+async function insertInlineInput(explorer, parentPath, container) {
+  let targetNode = explorer;
+  let paddingLeft = 24;
+
+  if (parentPath && parentPath !== state.currentFolder) {
+    const escapedPath = CSS.escape(parentPath);
+    const header = explorer.querySelector(`.tree-node-header[data-path="${escapedPath}"]`);
+    if (header) {
+      let children = header.nextElementSibling;
+      if (children && children.classList.contains('tree-children')) {
+        targetNode = children;
+        const currentPadding = parseInt(header.style.paddingLeft) || 8;
+        paddingLeft = currentPadding + 16;
+        
+        if (!children.classList.contains('open')) {
+          let depth = 0;
+          if (header.style.paddingLeft) {
+            depth = (parseInt(header.style.paddingLeft) - 8) / 16;
+          }
+          await toggleFolder(header.parentElement, parentPath, depth + 1);
+        }
+      }
+    }
+  }
+
+  container.style.paddingLeft = `${paddingLeft}px`;
+  targetNode.prepend(container);
+}
+
 async function createNewFile(parentPath) {
   const explorer = document.getElementById('file-explorer');
   const existing = explorer.querySelector('.inline-input-container');
@@ -1051,14 +1080,14 @@ async function createNewFile(parentPath) {
 
   const container = document.createElement('div');
   container.className = 'inline-input-container';
-  container.style.paddingLeft = '24px';
 
   const input = document.createElement('input');
   input.className = 'inline-input';
   input.type = 'text';
   input.placeholder = 'New file name...';
   container.appendChild(input);
-  explorer.prepend(container);
+  
+  await insertInlineInput(explorer, parentPath, container);
   input.focus();
 
   const finish = async () => {
@@ -1090,14 +1119,14 @@ async function createNewFolder(parentPath) {
 
   const container = document.createElement('div');
   container.className = 'inline-input-container';
-  container.style.paddingLeft = '24px';
 
   const input = document.createElement('input');
   input.className = 'inline-input';
   input.type = 'text';
   input.placeholder = 'New folder name...';
   container.appendChild(input);
-  explorer.prepend(container);
+  
+  await insertInlineInput(explorer, parentPath, container);
   input.focus();
 
   const finish = async () => {
