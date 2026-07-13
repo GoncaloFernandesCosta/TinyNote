@@ -11,6 +11,7 @@ const state = {
   customTheme: JSON.parse(localStorage.getItem('tinynote-custom-theme') || 'null'),
   previewVisible: false,
   previewDebounce: null,
+  expandedFolders: new Set(),
 };
 
 function basename(p) { return p.replace(/\\/g, '/').split('/').pop(); }
@@ -419,6 +420,10 @@ async function renderTree(parent, items, depth, parentPath) {
 
     header.dataset.path = item.path;
     parent.appendChild(node);
+
+    if (item.isDirectory && state.expandedFolders.has(item.path)) {
+      await toggleFolder(node, item.path, depth + 1);
+    }
   }
 }
 
@@ -429,18 +434,20 @@ async function toggleFolder(node, folderPath, depth) {
   if (children.classList.contains('open')) {
     children.classList.remove('open');
     arrow.classList.remove('expanded');
+    state.expandedFolders.delete(folderPath);
     return;
   }
 
   if (!children._loaded) {
     const result = await api.listDir(folderPath);
     if (result.success) {
-      renderTree(children, result.items, depth, folderPath);
+      await renderTree(children, result.items, depth, folderPath);
     }
   }
 
   children.classList.add('open');
   arrow.classList.add('expanded');
+  state.expandedFolders.add(folderPath);
 
   const searchVal = document.getElementById('explorer-search').value.trim();
   if (searchVal) {
@@ -961,15 +968,34 @@ function hideCommandPalette() {
 function setupContextMenu() {
   document.addEventListener('click', () => hideContextMenu());
   document.addEventListener('contextmenu', () => hideContextMenu());
+  
+  const explorer = document.getElementById('file-explorer');
+  if (explorer) {
+    explorer.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.tree-node-header')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.currentFolder) {
+        showContextMenu(e.clientX, e.clientY, state.currentFolder, true, true);
+      }
+    });
+  }
 }
 
-function showContextMenu(x, y, targetPath, isDir) {
+function showContextMenu(x, y, targetPath, isDir, isEmptySpace = false) {
   const ctx = document.getElementById('context-menu');
   const name = basename(targetPath);
   const isOpenFile = state.openFiles.some(f => f.path === targetPath);
 
   let items = '';
-  if (isDir) {
+  if (isEmptySpace) {
+    items = `
+      <div class="context-item" data-action="new-file">New File</div>
+      <div class="context-item" data-action="new-folder">New Folder</div>
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="reveal">Reveal in File Explorer</div>
+    `;
+  } else if (isDir) {
     items = `
       <div class="context-item" data-action="new-file">New File</div>
       <div class="context-item" data-action="new-folder">New Folder</div>
@@ -983,6 +1009,9 @@ function showContextMenu(x, y, targetPath, isDir) {
     items = `
       <div class="context-item" data-action="open">Open</div>
       ${isOpenFile ? '<div class="context-item" data-action="close">Close</div>' : ''}
+      <div class="context-separator"></div>
+      <div class="context-item" data-action="new-file">New File</div>
+      <div class="context-item" data-action="new-folder">New Folder</div>
       <div class="context-separator"></div>
       <div class="context-item" data-action="rename">Rename</div>
       <div class="context-item" data-action="delete">Delete</div>
@@ -1007,8 +1036,8 @@ function showContextMenu(x, y, targetPath, isDir) {
       switch (action) {
         case 'open': await openFile(path); break;
         case 'close': closeTab(path); break;
-        case 'new-file': createNewFile(path); break;
-        case 'new-folder': createNewFolder(path); break;
+        case 'new-file': createNewFile(isDir || isEmptySpace ? path : dirname(path)); break;
+        case 'new-folder': createNewFolder(isDir || isEmptySpace ? path : dirname(path)); break;
         case 'rename': renameItem(path, isDir); break;
         case 'delete': deleteItem(path, isDir); break;
         case 'reveal': api.showItemInFolder(path); break;
@@ -1022,6 +1051,35 @@ function hideContextMenu() {
   document.getElementById('context-menu').classList.add('hidden');
 }
 
+async function insertInlineInput(explorer, parentPath, container) {
+  let targetNode = explorer;
+  let paddingLeft = 24;
+
+  if (parentPath && parentPath !== state.currentFolder) {
+    const escapedPath = CSS.escape(parentPath);
+    const header = explorer.querySelector(`.tree-node-header[data-path="${escapedPath}"]`);
+    if (header) {
+      let children = header.nextElementSibling;
+      if (children && children.classList.contains('tree-children')) {
+        targetNode = children;
+        const currentPadding = parseInt(header.style.paddingLeft) || 8;
+        paddingLeft = currentPadding + 16;
+        
+        if (!children.classList.contains('open')) {
+          let depth = 0;
+          if (header.style.paddingLeft) {
+            depth = (parseInt(header.style.paddingLeft) - 8) / 16;
+          }
+          await toggleFolder(header.parentElement, parentPath, depth + 1);
+        }
+      }
+    }
+  }
+
+  container.style.paddingLeft = `${paddingLeft}px`;
+  targetNode.prepend(container);
+}
+
 async function createNewFile(parentPath) {
   const explorer = document.getElementById('file-explorer');
   const existing = explorer.querySelector('.inline-input-container');
@@ -1029,14 +1087,14 @@ async function createNewFile(parentPath) {
 
   const container = document.createElement('div');
   container.className = 'inline-input-container';
-  container.style.paddingLeft = '24px';
 
   const input = document.createElement('input');
   input.className = 'inline-input';
   input.type = 'text';
   input.placeholder = 'New file name...';
   container.appendChild(input);
-  explorer.prepend(container);
+  
+  await insertInlineInput(explorer, parentPath, container);
   input.focus();
 
   const finish = async () => {
@@ -1068,14 +1126,14 @@ async function createNewFolder(parentPath) {
 
   const container = document.createElement('div');
   container.className = 'inline-input-container';
-  container.style.paddingLeft = '24px';
 
   const input = document.createElement('input');
   input.className = 'inline-input';
   input.type = 'text';
   input.placeholder = 'New folder name...';
   container.appendChild(input);
-  explorer.prepend(container);
+  
+  await insertInlineInput(explorer, parentPath, container);
   input.focus();
 
   const finish = async () => {
